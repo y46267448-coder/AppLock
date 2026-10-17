@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.compose.BackHandler
@@ -26,6 +27,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import dev.pranav.applock.R
 import dev.pranav.applock.core.utils.appLockRepository
 import dev.pranav.applock.data.repository.PreferencesRepository
 import dev.pranav.applock.services.AppLockManager
@@ -89,23 +91,79 @@ class LockScreenOverlayManager(private val context: Context):
                                 "App"
                             }
 
-                            val onPinAttemptCallback = { pin: String ->
-                                val isValid = appLockRepository.validatePassword(pin)
-                                if (isValid) {
-                                    onUnlock()
-                                    removeOverlay()
+                            val parentalControls = appLockRepository.parentalControls
+
+                            fun parentalBlockMessage(): String? {
+                                if (!parentalControls.isParentalControlsEnabled()) return null
+                                val remaining = parentalControls.getLockoutRemainingMillis()
+                                if (remaining > 0) {
+                                    return context.getString(
+                                        R.string.parental_lockout_toast,
+                                        (remaining + 999) / 1000
+                                    )
                                 }
-                                isValid
+                                if (parentalControls.isScheduleRestrictionActive()) {
+                                    return context.getString(R.string.parental_schedule_blocked_toast)
+                                }
+                                return null
+                            }
+
+                            val onPinAttemptCallback = { pin: String ->
+                                val blockMessage = parentalBlockMessage()
+                                if (blockMessage != null) {
+                                    Toast.makeText(context, blockMessage, Toast.LENGTH_SHORT).show()
+                                    false
+                                } else {
+                                    val isValid = appLockRepository.validatePassword(pin)
+                                    if (isValid) {
+                                        parentalControls.resetFailedAttempts()
+                                        onUnlock()
+                                        removeOverlay()
+                                    } else if (parentalControls.isParentalControlsEnabled()) {
+                                        parentalControls.registerFailedAttempt()
+                                    }
+                                    isValid
+                                }
                             }
 
                             val onPatternAttemptCallback = { pattern: String ->
-                                val isValid = appLockRepository.validatePattern(pattern)
-                                if (isValid) {
-                                    onUnlock()
-                                    removeOverlay()
+                                val blockMessage = parentalBlockMessage()
+                                if (blockMessage != null) {
+                                    Toast.makeText(context, blockMessage, Toast.LENGTH_SHORT).show()
+                                    false
+                                } else {
+                                    val isValid = appLockRepository.validatePattern(pattern)
+                                    if (isValid) {
+                                        parentalControls.resetFailedAttempts()
+                                        onUnlock()
+                                        removeOverlay()
+                                    } else if (parentalControls.isParentalControlsEnabled()) {
+                                        parentalControls.registerFailedAttempt()
+                                    }
+                                    isValid
                                 }
-                                isValid
                             }
+
+                            fun launchBiometricAuth() {
+                                val blockMessage = parentalBlockMessage()
+                                if (blockMessage != null) {
+                                    Toast.makeText(context, blockMessage, Toast.LENGTH_SHORT).show()
+                                    return
+                                }
+                                val intent = Intent(
+                                    context,
+                                    TransparentBiometricActivity::class.java
+                                ).apply {
+                                    flags =
+                                        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
+                                    putExtra("locked_package", lockedPackageName)
+                                }
+                                AppLockManager.reportBiometricAuthStarted()
+                                removeOverlay()
+                                context.startActivity(intent)
+                            }
+
+                            val unlockBlockedNow = parentalBlockMessage() != null
 
                             BackHandler {
                                 onExit()
@@ -126,25 +184,13 @@ class LockScreenOverlayManager(private val context: Context):
                                         lockedAppName = appName,
                                         triggeringPackageName = triggeringPackageName,
                                         onPatternAttempt = onPatternAttemptCallback,
-                                        onBiometricAuth = {
-                                            val intent = Intent(
-                                                context,
-                                                TransparentBiometricActivity::class.java
-                                            ).apply {
-                                                flags =
-                                                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
-                                                putExtra("locked_package", lockedPackageName)
-                                            }
-                                            AppLockManager.reportBiometricAuthStarted()
-                                            removeOverlay()
-                                            context.startActivity(intent)
-                                        }
+                                        onBiometricAuth = { launchBiometricAuth() }
                                     )
                                 }
 
                                 PreferencesRepository.LOCK_TYPE_PASSWORD -> {
                                     AlphanumericPasswordOverlayScreen(
-                                        showBiometricButton = appLockRepository.isBiometricAuthEnabled(),
+                                        showBiometricButton = appLockRepository.isBiometricAuthEnabled() && !unlockBlockedNow,
                                         fromMainActivity = false,
                                         showCloseButton = true,
                                         onClose = {
@@ -157,26 +203,14 @@ class LockScreenOverlayManager(private val context: Context):
                                             onUnlock()
                                             removeOverlay()
                                         },
-                                        onBiometricAuth = {
-                                            val intent = Intent(
-                                                context,
-                                                TransparentBiometricActivity::class.java
-                                            ).apply {
-                                                flags =
-                                                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
-                                                putExtra("locked_package", lockedPackageName)
-                                            }
-                                            AppLockManager.reportBiometricAuthStarted()
-                                            removeOverlay()
-                                            context.startActivity(intent)
-                                        },
+                                        onBiometricAuth = { launchBiometricAuth() },
                                         onPasswordAttempt = onPinAttemptCallback
                                     )
                                 }
 
                                 else -> {
                                     PinPasswordOverlayScreen(
-                                        showBiometricButton = appLockRepository.isBiometricAuthEnabled(),
+                                        showBiometricButton = appLockRepository.isBiometricAuthEnabled() && !unlockBlockedNow,
                                         fromMainActivity = false,
                                         showCloseButton = true,
                                         onClose = {
@@ -189,19 +223,7 @@ class LockScreenOverlayManager(private val context: Context):
                                             onUnlock()
                                             removeOverlay()
                                         },
-                                        onBiometricAuth = {
-                                            val intent = Intent(
-                                                context,
-                                                TransparentBiometricActivity::class.java
-                                            ).apply {
-                                                flags =
-                                                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
-                                                putExtra("locked_package", lockedPackageName)
-                                            }
-                                            AppLockManager.reportBiometricAuthStarted()
-                                            removeOverlay()
-                                            context.startActivity(intent)
-                                        },
+                                        onBiometricAuth = { launchBiometricAuth() },
                                         onPinAttempt = onPinAttemptCallback
                                     )
                                 }

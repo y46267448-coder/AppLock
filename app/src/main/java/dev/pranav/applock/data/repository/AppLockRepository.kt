@@ -14,6 +14,8 @@ class AppLockRepository(private val context: Context) {
     private val lockedAppsRepository = LockedAppsRepository(context)
     private val backendServiceManager = BackendServiceManager()
 
+    val parentalControls: ParentalControlsRepository by lazy { ParentalControlsRepository(context) }
+
     fun getLockedApps(): Set<String> = lockedAppsRepository.getLockedApps()
     fun addLockedApp(packageName: String) {
         lockedAppsRepository.addLockedApp(packageName)
@@ -92,7 +94,7 @@ class AppLockRepository(private val context: Context) {
 
     fun isShowCommunityLink(): Boolean = preferencesRepository.isShowCommunityLink()
     fun setCommunityLinkShown(shown: Boolean) = preferencesRepository.setCommunityLinkShown(shown)
-    fun isShowDonateLink(): Boolean = preferencesRepository.isShowDonateLink(context)
+    fun isShowDonateLink(context: Context): Boolean = preferencesRepository.isShowDonateLink(context)
     fun setShowDonateLink(show: Boolean) = preferencesRepository.setShowDonateLink(context, show)
 
     fun isLoggingEnabled(): Boolean = preferencesRepository.isLoggingEnabled()

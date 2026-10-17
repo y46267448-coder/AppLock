@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -108,7 +109,9 @@ class PasswordOverlayActivity: FragmentActivity() {
     override fun onPostResume() {
         super.onPostResume()
         setupBiometricPromptInternal()
-        if (appLockRepository.isBiometricAuthEnabled()) {
+        if (appLockRepository.isBiometricAuthEnabled() &&
+            !isUnlockBlockedByParentalControls(showToast = false)
+        ) {
             triggerBiometricPrompt()
         }
     }
@@ -165,27 +168,41 @@ class PasswordOverlayActivity: FragmentActivity() {
 
     private fun setupUI() {
         val onPinAttemptCallback = { pin: String ->
-            val isValid = appLockRepository.validatePassword(pin)
-            if (isValid) {
-                lockedPackageNameFromIntent?.let { pkgName ->
-                    AppLockManager.unlockApp(pkgName)
+            if (isUnlockBlockedByParentalControls()) {
+                false
+            } else {
+                val isValid = appLockRepository.validatePassword(pin)
+                if (isValid) {
+                    appLockRepository.parentalControls.resetFailedAttempts()
+                    lockedPackageNameFromIntent?.let { pkgName ->
+                        AppLockManager.unlockApp(pkgName)
 
-                    finishAfterTransition()
+                        finishAfterTransition()
+                    }
+                } else if (appLockRepository.parentalControls.isParentalControlsEnabled()) {
+                    appLockRepository.parentalControls.registerFailedAttempt()
                 }
+                isValid
             }
-            isValid
         }
 
         val onPatternAttemptCallback = { pattern: String ->
-            val isValid = appLockRepository.validatePattern(pattern)
-            if (isValid) {
-                lockedPackageNameFromIntent?.let { pkgName ->
-                    AppLockManager.unlockApp(pkgName)
+            if (isUnlockBlockedByParentalControls()) {
+                false
+            } else {
+                val isValid = appLockRepository.validatePattern(pattern)
+                if (isValid) {
+                    appLockRepository.parentalControls.resetFailedAttempts()
+                    lockedPackageNameFromIntent?.let { pkgName ->
+                        AppLockManager.unlockApp(pkgName)
 
-                    finishAfterTransition()
+                        finishAfterTransition()
+                    }
+                } else if (appLockRepository.parentalControls.isParentalControlsEnabled()) {
+                    appLockRepository.parentalControls.registerFailedAttempt()
                 }
+                isValid
             }
-            isValid
         }
 
         setContent {
@@ -195,6 +212,7 @@ class PasswordOverlayActivity: FragmentActivity() {
                     contentColor = MaterialTheme.colorScheme.primaryContainer
                 ) { innerPadding ->
                     val lockType = appLockRepository.getLockType()
+                    val unlockBlocked = isUnlockBlockedByParentalControls(showToast = false)
                     when (lockType) {
                         PreferencesRepository.LOCK_TYPE_PATTERN -> {
                             PatternLockScreen(
@@ -209,7 +227,7 @@ class PasswordOverlayActivity: FragmentActivity() {
                         PreferencesRepository.LOCK_TYPE_PASSWORD -> {
                             AlphanumericPasswordOverlayScreen(
                                 modifier = Modifier.padding(innerPadding),
-                                showBiometricButton = appLockRepository.isBiometricAuthEnabled(),
+                                showBiometricButton = appLockRepository.isBiometricAuthEnabled() && !unlockBlocked,
                                 fromMainActivity = false,
                                 onBiometricAuth = { triggerBiometricPrompt() },
                                 onAuthSuccess = {},
@@ -224,7 +242,7 @@ class PasswordOverlayActivity: FragmentActivity() {
                         else -> {
                             PinPasswordOverlayScreen(
                                 modifier = Modifier.padding(innerPadding),
-                                showBiometricButton = appLockRepository.isBiometricAuthEnabled(),
+                                showBiometricButton = appLockRepository.isBiometricAuthEnabled() && !unlockBlocked,
                                 fromMainActivity = false,
                                 onBiometricAuth = { triggerBiometricPrompt() },
                                 onAuthSuccess = {},
@@ -241,6 +259,46 @@ class PasswordOverlayActivity: FragmentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * Parental controls enforcement for the lock overlay.
+     * Returns true (and optionally explains why with a toast) when the
+     * current unlock attempt must be rejected, either because:
+     *  - a wrong-code lockout is running, or
+     *  - the weekly usage schedule currently blocks this app.
+     */
+    private fun isUnlockBlockedByParentalControls(showToast: Boolean = true): Boolean {
+        val parentalControls = appLockRepository.parentalControls
+        if (!parentalControls.isParentalControlsEnabled()) return false
+
+        val lockoutRemaining = parentalControls.getLockoutRemainingMillis()
+        if (lockoutRemaining > 0) {
+            if (showToast) {
+                Toast.makeText(
+                    this,
+                    getString(
+                        R.string.parental_lockout_toast,
+                        (lockoutRemaining + 999) / 1000
+                    ),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            return true
+        }
+
+        if (parentalControls.isScheduleRestrictionActive()) {
+            if (showToast) {
+                Toast.makeText(
+                    this,
+                    getString(R.string.parental_schedule_blocked_toast),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            return true
+        }
+
+        return false
     }
 
     private fun setupBiometricPromptInternal() {
@@ -273,6 +331,19 @@ class PasswordOverlayActivity: FragmentActivity() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 super.onAuthenticationSucceeded(result)
                 isBiometricPromptShowingLocal = false
+                val parentalControls = appLockRepository.parentalControls
+                if (parentalControls.isParentalControlsEnabled() &&
+                    parentalControls.isScheduleRestrictionActive()
+                ) {
+                    // Fingerprint/face must not bypass the parental schedule.
+                    AppLockManager.reportBiometricAuthFinished()
+                    Toast.makeText(
+                        applicationContext,
+                        getString(R.string.parental_schedule_blocked_toast),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return
+                }
                 lockedPackageNameFromIntent?.let { pkgName ->
                     AppLockManager.temporarilyUnlockAppWithBiometrics(pkgName)
                     // Fix: Do NOT relaunch the app. Just finish the overlay to reveal the underlying activity.
@@ -302,6 +373,7 @@ class PasswordOverlayActivity: FragmentActivity() {
     }
 
     fun triggerBiometricPrompt() {
+        if (isUnlockBlockedByParentalControls()) return
         if (appLockRepository.isBiometricAuthEnabled()) {
             AppLockManager.reportBiometricAuthStarted()
             isBiometricPromptShowingLocal = true

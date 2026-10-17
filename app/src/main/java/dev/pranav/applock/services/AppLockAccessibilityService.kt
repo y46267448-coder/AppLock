@@ -279,12 +279,21 @@ class AppLockAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Return if app is temporarily unlocked
-        if (AppLockManager.isAppTemporarilyUnlocked(packageName)) {
-            return
-        }
+        // Parental controls: during an active schedule window the app must
+        // stay locked, so any temporary unlock state is discarded.
+        if (appLockRepository.parentalControls.isParentalControlsEnabled() &&
+            appLockRepository.parentalControls.isScheduleRestrictionActive()
+        ) {
+            AppLockManager.clearTemporarilyUnlockedApp()
+            AppLockManager.appUnlockTimes.remove(packageName)
+        } else {
+            // Return if app is temporarily unlocked
+            if (AppLockManager.isAppTemporarilyUnlocked(packageName)) {
+                return
+            }
 
-        AppLockManager.clearTemporarilyUnlockedApp()
+            AppLockManager.clearTemporarilyUnlockedApp()
+        }
 
         val unlockDurationMinutes = appLockRepository.getUnlockTimeDuration()
         val unlockTimestamp = AppLockManager.appUnlockTimes[packageName] ?: 0L

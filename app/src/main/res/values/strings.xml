@@ -316,4 +316,28 @@ Make sure you have Shizuku installed and enabled via ADB. Tap \'Next\' to grant 
         If AppLock has helped you, please consider a small donation—any amount means the world to me and keeps this project alive.
         Thank you for believing in my work!
     </string>
+    <!-- Parental Controls -->
+    <string name="parental_controls_title">Parental Controls</string>
+    <string name="settings_screen_parental_controls_title">Parental Controls</string>
+    <string name="settings_screen_parental_controls_desc_on">Schedule and wrong-code lockout active</string>
+    <string name="settings_screen_parental_controls_desc_off">Set a usage schedule and lock out after wrong codes</string>
+    <string name="parental_controls_enable_title">Enable Parental Controls</string>
+    <string name="parental_controls_enable_desc">Locked apps cannot be unlocked during the blocked window, and too many wrong codes trigger a timed lockout.</string>
+    <string name="parental_controls_schedule_title">Usage Schedule</string>
+    <string name="parental_controls_days_title">Active days</string>
+    <string name="parental_controls_start_time_title">Blocked from</string>
+    <string name="parental_controls_end_time_title">Blocked until</string>
+    <string name="parental_controls_lockout_title">Wrong Code Lockout</string>
+    <string name="parental_controls_max_attempts_title">Max wrong attempts</string>
+    <string name="parental_controls_max_attempts_desc">Lockout after %1$d wrong codes (doubles each time it repeats)</string>
+    <string name="parental_controls_attempts_option">%1$d attempts</string>
+    <string name="parental_controls_lockout_duration_title">Lockout duration</string>
+    <string name="parental_controls_lockout_duration_desc">Base lockout: %1$s (doubles after repeated lockouts)</string>
+    <string name="parental_controls_status_active">Schedule active right now</string>
+    <string name="parental_controls_status_lockout">Locked out — try again in %1$d s</string>
+    <string name="parental_controls_status_enabled">Enabled — no restriction active right now</string>
+    <string name="parental_controls_status_disabled">Parental controls are disabled</string>
+    <string name="parental_controls_status_desc">Applies to every locked app. Unlock codes do not work while restrictions are active.</string>
+    <string name="parental_lockout_toast">Too many wrong codes. Try again in %1$d seconds.</string>
+    <string name="parental_schedule_blocked_toast">Blocked by the parental controls schedule</string>
 </resources>

@@ -90,6 +90,9 @@ fun SettingsScreen(
     var antiUninstallEnabled by remember { mutableStateOf(appLockRepository.isAntiUninstallEnabled()) }
     var disableHapticFeedback by remember { mutableStateOf(appLockRepository.shouldDisableHaptics()) }
     var loggingEnabled by remember { mutableStateOf(appLockRepository.isLoggingEnabled()) }
+    var parentalControlsEnabled by remember {
+        mutableStateOf(appLockRepository.parentalControls.isParentalControlsEnabled())
+    }
 
     var showPermissionDialog by remember { mutableStateOf(false) }
     var showDeviceAdminDialog by remember { mutableStateOf(false) }
@@ -327,6 +330,15 @@ fun SettingsScreen(
                                 )
                             } else stringResource(R.string.settings_screen_unlock_duration_summary_immediate),
                             onClick = { showUnlockTimeDialog = true }
+                        ),
+                        ActionSettingItem(
+                            icon = Icons.Default.FamilyRestroom,
+                            title = stringResource(R.string.settings_screen_parental_controls_title),
+                            subtitle = if (parentalControlsEnabled)
+                                stringResource(R.string.settings_screen_parental_controls_desc_on)
+                            else
+                                stringResource(R.string.settings_screen_parental_controls_desc_off),
+                            onClick = { navController.navigate(Screen.ParentalControls.route) }
                         ),
                         ToggleSettingItem(
                             icon = Icons.Default.Lock,

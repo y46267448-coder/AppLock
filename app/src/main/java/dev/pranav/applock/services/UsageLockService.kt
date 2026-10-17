@@ -157,9 +157,15 @@ class UsageLockService: Service() {
                 return
             }
 
+            // Parental controls: a temporarily unlocked app loses that status
+            // once the weekly schedule window becomes active.
+            val parentalScheduleActive =
+                appLockRepository.parentalControls.isParentalControlsEnabled() &&
+                        appLockRepository.parentalControls.isScheduleRestrictionActive()
+
             if (currentPackage == triggeringPackage && AppLockManager.isAppTemporarilyUnlocked(
                     currentPackage
-                )
+                ) && !parentalScheduleActive
             ) return
 
             checkAndLockApp(currentPackage, triggeringPackage, System.currentTimeMillis())
@@ -228,6 +234,15 @@ class UsageLockService: Service() {
     private fun checkAndLockApp(packageName: String, triggeringPackage: String, currentTime: Long) {
         val lockedApps = appLockRepository.getLockedApps()
         if (packageName !in lockedApps) return
+
+        // Parental controls: during an active schedule window the app must
+        // stay locked, so any temporary unlock state is discarded.
+        if (appLockRepository.parentalControls.isParentalControlsEnabled() &&
+            appLockRepository.parentalControls.isScheduleRestrictionActive()
+        ) {
+            AppLockManager.clearTemporarilyUnlockedApp()
+            AppLockManager.appUnlockTimes.remove(packageName)
+        }
 
         val unlockDurationMinutes = appLockRepository.getUnlockTimeDuration()
         val unlockTimestamp = AppLockManager.appUnlockTimes[packageName] ?: 0L

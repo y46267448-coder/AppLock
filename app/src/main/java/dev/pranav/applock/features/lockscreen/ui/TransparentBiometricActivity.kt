@@ -2,6 +2,7 @@ package dev.pranav.applock.features.lockscreen.ui
 
 import android.os.Bundle
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -12,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import dev.pranav.applock.R
+import dev.pranav.applock.core.utils.appLockRepository
 import dev.pranav.applock.services.AppLockManager
 import dev.pranav.applock.ui.theme.AppLockTheme
 
@@ -48,10 +50,26 @@ class TransparentBiometricActivity: FragmentActivity() {
                     super.onAuthenticationSucceeded(result)
                     AppLockManager.reportBiometricAuthFinished()
                     AppLockManager.isLockScreenShown.set(false)
+
+                    // Parental controls: biometrics must not bypass the
+                    // weekly usage schedule. Leave the app locked; the
+                    // backend service will re-show the lock overlay.
+                    val parentalControls = appLockRepository().parentalControls
+                    if (parentalControls.isParentalControlsEnabled() &&
+                        parentalControls.isScheduleRestrictionActive()
+                    ) {
+                        Toast.makeText(
+                            applicationContext,
+                            getString(R.string.parental_schedule_blocked_toast),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        finish()
+                        return
+                    }
+
                     lockedPackageName?.let {
                         AppLockManager.temporarilyUnlockAppWithBiometrics(it)
                     }
-
 
                     // The Accessibility service will detect the unlock state
                     // and close the Service View automatically

@@ -24,6 +24,7 @@ import dev.pranav.applock.features.applist.ui.MainScreen
 import dev.pranav.applock.features.lockscreen.ui.AlphanumericPasswordOverlayScreen
 import dev.pranav.applock.features.lockscreen.ui.PatternLockScreen
 import dev.pranav.applock.features.lockscreen.ui.PinPasswordOverlayScreen
+import dev.pranav.applock.features.parentalcontrols.ui.ParentalControlsScreen
 import dev.pranav.applock.features.setpassword.ui.AlphanumericSetPasswordScreen
 import dev.pranav.applock.features.setpassword.ui.PatternSetPasswordScreen
 import dev.pranav.applock.features.setpassword.ui.SetPasswordScreen
@@ -139,6 +140,10 @@ fun AppNavHost(navController: NavHostController, startDestination: String) {
 
         composable(Screen.AntiUninstall.route) {
             AntiUninstallScreen(navController)
+        }
+
+        composable(Screen.ParentalControls.route) {
+            ParentalControlsScreen(navController)
         }
     }
 }
