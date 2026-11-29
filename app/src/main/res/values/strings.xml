@@ -340,4 +340,18 @@ Make sure you have Shizuku installed and enabled via ADB. Tap \'Next\' to grant 
     <string name="parental_controls_status_desc">Applies to every locked app. Unlock codes do not work while restrictions are active.</string>
     <string name="parental_lockout_toast">Too many wrong codes. Try again in %1$d seconds.</string>
     <string name="parental_schedule_blocked_toast">Blocked by the parental controls schedule</string>
+    <string name="parental_passcode_title">Parental passcode</string>
+    <string name="parental_passcode_set">Passcode set</string>
+    <string name="parental_passcode_not_set">Not set — set one to protect these settings</string>
+    <string name="parental_passcode_enter_title">Enter parental passcode</string>
+    <string name="parental_passcode_new_title">New parental passcode</string>
+    <string name="parental_passcode_confirm_title">Confirm parental passcode</string>
+    <string name="parental_passcode_wrong">Wrong passcode</string>
+    <string name="parental_passcode_mismatch">Passcodes do not match</string>
+    <string name="parental_passcode_too_short">Passcode must be at least 4 characters</string>
+    <string name="parental_passcode_remove">Remove passcode</string>
+    <string name="parental_gate_title">Parental controls locked</string>
+    <string name="parental_gate_desc">Enter the parental passcode to continue. This is separate from the app unlock code.</string>
+    <string name="parental_list_locked_title">Protected list is locked</string>
+    <string name="parental_list_locked_desc">Parental controls are active. Changing the protected apps list requires the parental passcode.</string>
 </resources>

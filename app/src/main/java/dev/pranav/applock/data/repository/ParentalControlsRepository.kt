@@ -3,6 +3,7 @@ package dev.pranav.applock.data.repository
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import dev.pranav.applock.core.utils.SecurityUtils
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
@@ -149,6 +150,32 @@ class ParentalControlsRepository(context: Context) {
 
     fun isCurrentlyLockedOut(): Boolean = getLockoutRemainingMillis() > 0L
 
+    // ---------------------------------------------------------------------
+    // Parental passcode (separate from the AppLock unlock code)
+    // ---------------------------------------------------------------------
+
+    /**
+     * Sets (or replaces) the parental passcode, stored as a salted hash
+     * using the same scheme as the AppLock unlock code.
+     */
+    fun setParentalPasscode(passcode: String) {
+        prefs.edit(commit = true) {
+            putString(KEY_PARENTAL_PASSCODE, SecurityUtils.hashPassword(passcode))
+        }
+    }
+
+    fun isParentalPasscodeSet(): Boolean =
+        !prefs.getString(KEY_PARENTAL_PASSCODE, null).isNullOrBlank()
+
+    fun validateParentalPasscode(input: String): Boolean {
+        val stored = prefs.getString(KEY_PARENTAL_PASSCODE, null) ?: return false
+        return SecurityUtils.verifyPassword(SecurityUtils.sanitizePassword(input), stored)
+    }
+
+    fun clearParentalPasscode() {
+        prefs.edit(commit = true) { remove(KEY_PARENTAL_PASSCODE) }
+    }
+
     companion object {
         private const val PREFS_NAME = "parental_controls_prefs"
 
@@ -161,6 +188,7 @@ class ParentalControlsRepository(context: Context) {
         private const val KEY_FAILED_ATTEMPTS = "failed_attempt_count"
         private const val KEY_CONSECUTIVE_LOCKOUTS = "consecutive_lockouts"
         private const val KEY_LOCKOUT_UNTIL = "lockout_until_timestamp"
+        private const val KEY_PARENTAL_PASSCODE = "parental_passcode_hash"
 
         const val MAX_MINUTE_OF_DAY = 24 * 60 - 1
         const val DEFAULT_SCHEDULE_DAYS = 0b0111110 // Mon-Fri

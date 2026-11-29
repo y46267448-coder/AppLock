@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.Lock
@@ -35,6 +36,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -52,6 +55,7 @@ import dev.pranav.applock.core.utils.hasUsagePermission
 import dev.pranav.applock.core.utils.isAccessibilityServiceEnabled
 import dev.pranav.applock.core.utils.openAccessibilitySettings
 import dev.pranav.applock.data.repository.BackendImplementation
+import dev.pranav.applock.data.repository.ParentalControlsRepository
 import dev.pranav.applock.ui.components.DonateModalBottomSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -75,6 +79,22 @@ fun MainScreen(
     val unlockedApps by mainViewModel.unlockedAppsFlow.collectAsState()
 
     var showAddAppsSheet by remember { mutableStateOf(false) }
+
+    // Parental controls: changing the protected apps list requires the
+    // parental passcode whenever parental controls are enabled and a
+    // passcode is set.
+    var showParentalListDialog by remember { mutableStateOf(false) }
+    var pendingListAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    fun requestProtectedListChange(action: () -> Unit) {
+        val pc = context.appLockRepository().parentalControls
+        if (pc.isParentalControlsEnabled() && pc.isParentalPasscodeSet()) {
+            pendingListAction = action
+            showParentalListDialog = true
+        } else {
+            action()
+        }
+    }
 
     var applockEnabled by remember { mutableStateOf(true) }
 
@@ -323,7 +343,7 @@ fun MainScreen(
                         .weight(1f),
                     lockedApps = lockedApps,
                     onUnlockApp = { appInfo ->
-                        mainViewModel.unlockApp(appInfo.packageName)
+                        requestProtectedListChange { mainViewModel.unlockApp(appInfo.packageName) }
                     }
                 )
             }
@@ -355,7 +375,8 @@ fun MainScreen(
                     }
                 },
                 onSave = {
-                    mainViewModel.lockApps(selectedPackages)
+                    val toLock = selectedPackages.toList()
+                    requestProtectedListChange { mainViewModel.lockApps(toLock) }
                     bottomSheetSearchQuery = ""
                     showAddAppsSheet = false
                 },
@@ -366,6 +387,98 @@ fun MainScreen(
             )
         }
     }
+
+    if (showParentalListDialog && pendingListAction != null) {
+        val repo = remember { context.appLockRepository() }
+        ParentalListChangeDialog(
+            parentalControls = repo.parentalControls,
+            onConfirmed = {
+                pendingListAction?.invoke()
+                pendingListAction = null
+                showParentalListDialog = false
+            },
+            onDismiss = {
+                pendingListAction = null
+                showParentalListDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun ParentalListChangeDialog(
+    parentalControls: ParentalControlsRepository,
+    onConfirmed: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var passcode by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    val lockoutRemainingMillis = parentalControls.getLockoutRemainingMillis()
+    val lockedOut = lockoutRemainingMillis > 0L
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.parental_list_locked_title)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.parental_list_locked_desc))
+                Spacer(modifier = Modifier.height(12.dp))
+                if (lockedOut) {
+                    Text(
+                        text = context.getString(
+                            R.string.parental_lockout_toast,
+                            (lockoutRemainingMillis + 999) / 1000
+                        ),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = passcode,
+                        onValueChange = {
+                            passcode = it
+                            error = null
+                        },
+                        label = { Text(stringResource(R.string.parental_passcode_title)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        isError = error != null,
+                        supportingText = error?.let { msg -> { Text(msg) } },
+                        singleLine = true
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !lockedOut && passcode.isNotEmpty(),
+                onClick = {
+                    val remaining = parentalControls.getLockoutRemainingMillis()
+                    if (remaining > 0L) {
+                        error = context.getString(
+                            R.string.parental_lockout_toast,
+                            (remaining + 999) / 1000
+                        )
+                    } else if (parentalControls.validateParentalPasscode(passcode)) {
+                        parentalControls.resetFailedAttempts()
+                        onConfirmed()
+                    } else {
+                        parentalControls.registerFailedAttempt()
+                        error = context.getString(R.string.parental_passcode_wrong)
+                        passcode = ""
+                    }
+                }
+            ) {
+                Text(stringResource(R.string.confirm_button))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel_button))
+            }
+        }
+    )
 }
 
 @Composable
