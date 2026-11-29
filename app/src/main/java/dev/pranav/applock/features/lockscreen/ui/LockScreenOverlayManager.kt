@@ -14,6 +14,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
@@ -32,6 +37,7 @@ import dev.pranav.applock.core.utils.appLockRepository
 import dev.pranav.applock.data.repository.PreferencesRepository
 import dev.pranav.applock.services.AppLockManager
 import dev.pranav.applock.ui.theme.AppLockTheme
+import kotlinx.coroutines.delay
 
 @SuppressLint("ViewConstructor")
 class LockScreenOverlayManager(private val context: Context):
@@ -103,7 +109,7 @@ class LockScreenOverlayManager(private val context: Context):
                                     )
                                 }
                                 if (parentalControls.isScheduleRestrictionActive()) {
-                                    return context.getString(R.string.parental_schedule_blocked_toast)
+                                    return context.getString(R.string.parental_schedule_active_message)
                                 }
                                 return null
                             }
@@ -163,7 +169,17 @@ class LockScreenOverlayManager(private val context: Context):
                                 context.startActivity(intent)
                             }
 
-                            val unlockBlockedNow = parentalBlockMessage() != null
+                            var blockedMessage by remember {
+                                mutableStateOf(parentalBlockMessage())
+                            }
+                            LaunchedEffect(Unit) {
+                                while (true) {
+                                    delay(15_000)
+                                    blockedMessage = parentalBlockMessage()
+                                }
+                            }
+
+                            val unlockBlockedNow = blockedMessage != null
 
                             BackHandler {
                                 onExit()
@@ -184,7 +200,8 @@ class LockScreenOverlayManager(private val context: Context):
                                         lockedAppName = appName,
                                         triggeringPackageName = triggeringPackageName,
                                         onPatternAttempt = onPatternAttemptCallback,
-                                        onBiometricAuth = { launchBiometricAuth() }
+                                        onBiometricAuth = { launchBiometricAuth() },
+                                        parentalBlockMessage = blockedMessage
                                     )
                                 }
 
@@ -204,7 +221,8 @@ class LockScreenOverlayManager(private val context: Context):
                                             removeOverlay()
                                         },
                                         onBiometricAuth = { launchBiometricAuth() },
-                                        onPasswordAttempt = onPinAttemptCallback
+                                        onPasswordAttempt = onPinAttemptCallback,
+                                        parentalBlockMessage = blockedMessage
                                     )
                                 }
 
@@ -224,7 +242,8 @@ class LockScreenOverlayManager(private val context: Context):
                                             removeOverlay()
                                         },
                                         onBiometricAuth = { launchBiometricAuth() },
-                                        onPinAttempt = onPinAttemptCallback
+                                        onPinAttempt = onPinAttemptCallback,
+                                        parentalBlockMessage = blockedMessage
                                     )
                                 }
                             }

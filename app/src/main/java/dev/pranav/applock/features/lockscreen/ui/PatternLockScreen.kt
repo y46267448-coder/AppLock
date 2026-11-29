@@ -36,7 +36,8 @@ fun PatternLockScreen(
     lockedAppName: String? = null,
     triggeringPackageName: String? = null,
     onPatternAttempt: ((pattern: String) -> Boolean)? = null,
-    onBiometricAuth: (() -> Unit)? = null
+    onBiometricAuth: (() -> Unit)? = null,
+    parentalBlockMessage: String? = null
 ) {
     val appLockRepository = LocalContext.current.appLockRepository()
     val context = LocalContext.current
@@ -66,6 +67,7 @@ fun PatternLockScreen(
 
             val lockCallback = object: LockCallback {
                 override fun onStart(dot: Dot) {
+                    if (parentalBlockMessage != null) return
                     showError = false
                     if (!appLockRepository.shouldDisableHaptics()) {
                         vibrate(context, 10)
@@ -79,6 +81,7 @@ fun PatternLockScreen(
                 }
 
                 override fun onResult(result: List<Dot>) {
+                    if (parentalBlockMessage != null) return
                     patternIds.value = result.map { it.id }
                     val patternString = result.joinToString("") { it.id.toString() }
 
@@ -128,9 +131,19 @@ fun PatternLockScreen(
                                     textAlign = TextAlign.Center
                                 )
                             }
+
+                            if (parentalBlockMessage != null) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = parentalBlockMessage,
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
 
-                        if (appLockRepository.isBiometricAuthEnabled() && onBiometricAuth != null) {
+                        if (appLockRepository.isBiometricAuthEnabled() && onBiometricAuth != null && parentalBlockMessage == null) {
                             FilledTonalIconButton(
                                 onClick = { onBiometricAuth() },
                                 modifier = Modifier.size(44.dp),
@@ -155,9 +168,13 @@ fun PatternLockScreen(
                             .graphicsLayer(translationX = shakeAnimation),
                         dimension = 3,
                         sensitivity = 50f,
-                        dotsColor = MaterialTheme.colorScheme.primary,
+                        dotsColor = if (parentalBlockMessage != null)
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                        else MaterialTheme.colorScheme.primary,
                         dotsSize = 14f,
-                        linesColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                        linesColor = if (parentalBlockMessage != null)
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)
+                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
                         linesStroke = 6f,
                         animationDuration = 120,
                         callback = lockCallback
@@ -173,7 +190,7 @@ fun PatternLockScreen(
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     LaunchedEffect(Unit) {
-                        if (appLockRepository.isBiometricAuthEnabled() && onBiometricAuth != null) {
+                        if (appLockRepository.isBiometricAuthEnabled() && onBiometricAuth != null && parentalBlockMessage == null) {
                             onBiometricAuth()
                         }
                     }
@@ -200,12 +217,22 @@ fun PatternLockScreen(
                                 textAlign = TextAlign.Center
                             )
                         }
+
+                        if (parentalBlockMessage != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = parentalBlockMessage,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
 
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        if (appLockRepository.isBiometricAuthEnabled() && onBiometricAuth != null) {
+                        if (appLockRepository.isBiometricAuthEnabled() && onBiometricAuth != null && parentalBlockMessage == null) {
                             FilledTonalIconButton(
                                 onClick = { onBiometricAuth() },
                                 modifier = Modifier.size(44.dp),
@@ -231,9 +258,13 @@ fun PatternLockScreen(
                                 .graphicsLayer(translationX = shakeAnimation),
                             dimension = 3,
                             sensitivity = 50f,
-                            dotsColor = MaterialTheme.colorScheme.primary,
+                            dotsColor = if (parentalBlockMessage != null)
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                            else MaterialTheme.colorScheme.primary,
                             dotsSize = 16f,
-                            linesColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                            linesColor = if (parentalBlockMessage != null)
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)
+                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
                             linesStroke = 7f,
                             animationDuration = 120,
                             callback = lockCallback

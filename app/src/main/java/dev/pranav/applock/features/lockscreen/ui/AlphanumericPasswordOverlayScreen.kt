@@ -64,7 +64,8 @@ fun AlphanumericPasswordOverlayScreen(
     onAuthSuccess: () -> Unit,
     lockedAppName: String? = null,
     triggeringPackageName: String? = null,
-    onPasswordAttempt: ((password: String) -> Boolean)? = null
+    onPasswordAttempt: ((password: String) -> Boolean)? = null,
+    parentalBlockMessage: String? = null
 ) {
     val appLockRepository = LocalContext.current.appLockRepository()
     var passwordState by remember { mutableStateOf("") }
@@ -118,9 +119,22 @@ fun AlphanumericPasswordOverlayScreen(
                     textAlign = TextAlign.Center
                 )
 
+                if (parentalBlockMessage != null) {
+                    Text(
+                        text = parentalBlockMessage,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+
                 Spacer(modifier = Modifier.height(32.dp))
 
                 OutlinedTextField(
+                    enabled = parentalBlockMessage == null,
                     value = passwordState,
                     onValueChange = { input ->
                         passwordState = SecurityUtils.sanitizePassword(input)
@@ -137,7 +151,7 @@ fun AlphanumericPasswordOverlayScreen(
                     ),
                     keyboardActions = KeyboardActions(
                         onDone = {
-                            if (passwordState.length >= minLength) {
+                            if (parentalBlockMessage == null && passwordState.length >= minLength) {
                                 performVerification(
                                     passwordState,
                                     fromMainActivity,
@@ -183,7 +197,7 @@ fun AlphanumericPasswordOverlayScreen(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (showBiometricButton) {
+                    if (showBiometricButton && parentalBlockMessage == null) {
                         FilledTonalIconButton(
                             onClick = onBiometricAuth,
                             modifier = Modifier.size(56.dp),
@@ -199,8 +213,9 @@ fun AlphanumericPasswordOverlayScreen(
                     }
 
                     Button(
+                        enabled = parentalBlockMessage == null,
                         onClick = {
-                            if (passwordState.length >= minLength) {
+                            if (parentalBlockMessage == null && passwordState.length >= minLength) {
                                 performVerification(
                                     passwordState,
                                     fromMainActivity,

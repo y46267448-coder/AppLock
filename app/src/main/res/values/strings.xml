@@ -354,4 +354,6 @@ Make sure you have Shizuku installed and enabled via ADB. Tap \'Next\' to grant 
     <string name="parental_gate_desc">Enter the parental passcode to continue. This is separate from the app unlock code.</string>
     <string name="parental_list_locked_title">Protected list is locked</string>
     <string name="parental_list_locked_desc">Parental controls are active. Changing the protected apps list requires the parental passcode.</string>
+    <string name="parental_schedule_active_message">Parental controls are active. Apps cannot be unlocked until the allowed time.</string>
+
 </resources>

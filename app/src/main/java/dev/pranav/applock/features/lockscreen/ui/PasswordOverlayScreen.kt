@@ -33,6 +33,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -57,6 +58,7 @@ import dev.pranav.applock.ui.icons.Backspace
 import dev.pranav.applock.ui.icons.Fingerprint
 import dev.pranav.applock.ui.theme.AppLockTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executor
 
@@ -212,7 +214,19 @@ class PasswordOverlayActivity: FragmentActivity() {
                     contentColor = MaterialTheme.colorScheme.primaryContainer
                 ) { innerPadding ->
                     val lockType = appLockRepository.getLockType()
-                    val unlockBlocked = isUnlockBlockedByParentalControls(showToast = false)
+
+                    // Live-updating parental block message: disables the
+                    // unlock UI and explains why on the lock screen itself.
+                    var parentalBlockMessage by remember {
+                        mutableStateOf(parentalBlockMessageOrNull())
+                    }
+                    LaunchedEffect(Unit) {
+                        while (true) {
+                            delay(15_000)
+                            parentalBlockMessage = parentalBlockMessageOrNull()
+                        }
+                    }
+                    val unlockBlocked = parentalBlockMessage != null
                     when (lockType) {
                         PreferencesRepository.LOCK_TYPE_PATTERN -> {
                             PatternLockScreen(
@@ -220,7 +234,8 @@ class PasswordOverlayActivity: FragmentActivity() {
                                 fromMainActivity = false,
                                 lockedAppName = appName,
                                 triggeringPackageName = triggeringPackageNameFromIntent,
-                                onPatternAttempt = onPatternAttemptCallback
+                                onPatternAttempt = onPatternAttemptCallback,
+                                parentalBlockMessage = parentalBlockMessage
                             )
                         }
 
@@ -234,6 +249,7 @@ class PasswordOverlayActivity: FragmentActivity() {
                                 lockedAppName = appName,
                                 triggeringPackageName = triggeringPackageNameFromIntent,
                                 onPasswordAttempt = onPinAttemptCallback,
+                                parentalBlockMessage = parentalBlockMessage,
                                 showCloseButton = true,
                                 onClose = { finish() }
                             )
@@ -249,6 +265,7 @@ class PasswordOverlayActivity: FragmentActivity() {
                                 lockedAppName = appName,
                                 triggeringPackageName = triggeringPackageNameFromIntent,
                                 onPinAttempt = onPinAttemptCallback,
+                                parentalBlockMessage = parentalBlockMessage,
                                 showCloseButton = true,
                                 onClose = { finish() }
                             )
@@ -268,37 +285,36 @@ class PasswordOverlayActivity: FragmentActivity() {
      *  - a wrong-code lockout is running, or
      *  - the weekly usage schedule currently blocks this app.
      */
-    private fun isUnlockBlockedByParentalControls(showToast: Boolean = true): Boolean {
+    /**
+     * Non-null when the unlock UI must be disabled: a wrong-code lockout is
+     * running, or the weekly usage schedule currently blocks this app.
+     * The returned string explains why and is shown on the lock screen.
+     */
+    private fun parentalBlockMessageOrNull(): String? {
         val parentalControls = appLockRepository.parentalControls
-        if (!parentalControls.isParentalControlsEnabled()) return false
+        if (!parentalControls.isParentalControlsEnabled()) return null
 
         val lockoutRemaining = parentalControls.getLockoutRemainingMillis()
         if (lockoutRemaining > 0) {
-            if (showToast) {
-                Toast.makeText(
-                    this,
-                    getString(
-                        R.string.parental_lockout_toast,
-                        (lockoutRemaining + 999) / 1000
-                    ),
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-            return true
+            return getString(
+                R.string.parental_lockout_toast,
+                (lockoutRemaining + 999) / 1000
+            )
         }
 
         if (parentalControls.isScheduleRestrictionActive()) {
-            if (showToast) {
-                Toast.makeText(
-                    this,
-                    getString(R.string.parental_schedule_blocked_toast),
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-            return true
+            return getString(R.string.parental_schedule_active_message)
         }
 
-        return false
+        return null
+    }
+
+    private fun isUnlockBlockedByParentalControls(showToast: Boolean = true): Boolean {
+        val message = parentalBlockMessageOrNull() ?: return false
+        if (showToast) {
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        }
+        return true
     }
 
     private fun setupBiometricPromptInternal() {
@@ -433,7 +449,8 @@ fun PinPasswordOverlayScreen(
     onAuthSuccess: () -> Unit,
     lockedAppName: String? = null,
     triggeringPackageName: String? = null,
-    onPinAttempt: ((pin: String) -> Boolean)? = null
+    onPinAttempt: ((pin: String) -> Boolean)? = null,
+    parentalBlockMessage: String? = null
 ) {
     val appLockRepository = LocalContext.current.appLockRepository()
     val windowInfo = LocalWindowInfo.current
@@ -510,6 +527,16 @@ fun PinPasswordOverlayScreen(
                             passwordLength = passwordState.value.length,
                         )
 
+                        if (parentalBlockMessage != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = parentalBlockMessage,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+
                         if (showError) {
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
@@ -527,6 +554,7 @@ fun PinPasswordOverlayScreen(
                         KeypadSection(
                             passwordState = passwordState,
                             minLength = minLength,
+                            enabled = parentalBlockMessage == null,
                             showBiometricButton = showBiometricButton,
                             fromMainActivity = fromMainActivity,
                             onBiometricAuth = onBiometricAuth,
@@ -582,6 +610,16 @@ fun PinPasswordOverlayScreen(
                         passwordLength = passwordState.value.length,
                     )
 
+                    if (parentalBlockMessage != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = parentalBlockMessage,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
                     if (showError) {
                         Text(
                             text = stringResource(R.string.incorrect_pin_try_again),
@@ -596,6 +634,7 @@ fun PinPasswordOverlayScreen(
                     KeypadSection(
                         passwordState = passwordState,
                         minLength = minLength,
+                        enabled = parentalBlockMessage == null,
                         showBiometricButton = showBiometricButton,
                         fromMainActivity = fromMainActivity,
                         onBiometricAuth = onBiometricAuth,
@@ -763,6 +802,7 @@ fun KeypadSection(
     passwordState: MutableState<String>,
     minLength: Int,
     showBiometricButton: Boolean,
+    enabled: Boolean = true,
     fromMainActivity: Boolean = false,
     onBiometricAuth: () -> Unit,
     onAuthSuccess: () -> Unit,
@@ -891,7 +931,7 @@ fun KeypadSection(
                 .padding(bottom = 8.dp)
         }
     ) {
-        if (showBiometricButton) {
+        if (showBiometricButton && enabled) {
             FilledTonalIconButton(
                 onClick = onBiometricAuth,
                 modifier = Modifier.size(44.dp),
@@ -908,6 +948,7 @@ fun KeypadSection(
             }
         }
         KeypadRow(
+            enabled = enabled,
             disableHaptics = disableHaptics,
             keys = listOf("1", "2", "3"),
             onKeyClick = onDigitKeyClick,
@@ -915,6 +956,7 @@ fun KeypadSection(
             buttonSpacing = buttonSpacing
         )
         KeypadRow(
+            enabled = enabled,
             disableHaptics = disableHaptics,
             keys = listOf("4", "5", "6"),
             onKeyClick = onDigitKeyClick,
@@ -922,6 +964,7 @@ fun KeypadSection(
             buttonSpacing = buttonSpacing
         )
         KeypadRow(
+            enabled = enabled,
             disableHaptics = disableHaptics,
             keys = listOf("7", "8", "9"),
             onKeyClick = onDigitKeyClick,
@@ -929,6 +972,7 @@ fun KeypadSection(
             buttonSpacing = buttonSpacing
         )
         KeypadRow(
+            enabled = enabled,
             disableHaptics = disableHaptics,
             keys = listOf("backspace", "0", "proceed"),
             icons = listOf(Backspace, null, Icons.AutoMirrored.Rounded.KeyboardArrowRight),
@@ -1014,6 +1058,7 @@ private fun handleKeypadSpecialButtonLogic(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun KeypadRow(
+    enabled: Boolean = true,
     disableHaptics: Boolean = false,
     keys: List<String>,
     icons: List<ImageVector?> = emptyList(),
@@ -1057,10 +1102,15 @@ fun KeypadRow(
 
             FilledTonalButton(
                 onClick = {
-                    if (!disableHaptics) vibrate(context, 100)
-                    onKeyClick(key)
+                    if (enabled) {
+                        if (!disableHaptics) vibrate(context, 100)
+                        onKeyClick(key)
+                    }
                 },
-                modifier = Modifier.size(buttonSize),
+                enabled = enabled,
+                modifier = Modifier
+                    .size(buttonSize)
+                    .alpha(if (enabled) 1f else 0.45f),
                 interactionSource = interactionSource,
                 shapes = ButtonShapes(
                     shape = CircleShape,
