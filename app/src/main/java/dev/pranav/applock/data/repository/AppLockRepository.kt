@@ -94,7 +94,7 @@ class AppLockRepository(private val context: Context) {
 
     fun isShowCommunityLink(): Boolean = preferencesRepository.isShowCommunityLink()
     fun setCommunityLinkShown(shown: Boolean) = preferencesRepository.setCommunityLinkShown(shown)
-    fun isShowDonateLink(context: Context): Boolean = preferencesRepository.isShowDonateLink(context)
+    fun isShowDonateLink(): Boolean = preferencesRepository.isShowDonateLink(context)
     fun setShowDonateLink(show: Boolean) = preferencesRepository.setShowDonateLink(context, show)
 
     fun isLoggingEnabled(): Boolean = preferencesRepository.isLoggingEnabled()
