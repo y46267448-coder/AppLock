@@ -142,17 +142,29 @@ class AntiUninstallViewModel: ViewModel() {
     fun toggleAppProtection(context: Context, packageName: String) {
         val repository = context.appLockRepository()
         val currentProtected = _protectedApps.value.toMutableSet()
+        val isCurrentlyProtected = currentProtected.contains(packageName)
 
-        if (currentProtected.contains(packageName)) {
-            repository.removeAntiUninstallApp(packageName)
-            currentProtected.remove(packageName)
-            unblockUninstallForUser(packageName)
-        } else {
-            repository.addAntiUninstallApp(packageName)
-            currentProtected.add(packageName)
-            blockUninstallForUser(packageName)
+        try {
+            // Apply the OS-level change first and only persist the new state
+            // when it succeeded, so the list never lies about real blocks.
+            if (isCurrentlyProtected) {
+                unblockUninstallForUser(packageName)
+                repository.removeAntiUninstallApp(packageName)
+            } else {
+                blockUninstallForUser(packageName)
+                repository.addAntiUninstallApp(packageName)
+            }
+        } catch (_: Exception) {
+            // Shizuku went away or permission was revoked: leave the stored
+            // state untouched so the UI keeps showing the truth.
+            return
         }
 
+        if (isCurrentlyProtected) {
+            currentProtected.remove(packageName)
+        } else {
+            currentProtected.add(packageName)
+        }
         _protectedApps.value = currentProtected
     }
 

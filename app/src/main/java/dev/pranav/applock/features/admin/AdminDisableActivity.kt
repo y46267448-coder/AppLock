@@ -30,6 +30,7 @@ import dev.pranav.applock.R
 import dev.pranav.applock.core.broadcast.DeviceAdmin
 import dev.pranav.applock.core.utils.SecurityUtils
 import dev.pranav.applock.core.utils.appLockRepository
+import dev.pranav.applock.core.utils.unblockUninstallQuietly
 import dev.pranav.applock.data.repository.AppLockRepository
 import dev.pranav.applock.data.repository.PreferencesRepository
 import dev.pranav.applock.features.lockscreen.ui.KeypadSection
@@ -53,15 +54,45 @@ class AdminDisableActivity : ComponentActivity() {
         val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
         val component = ComponentName(this, DeviceAdmin::class.java)
         try {
-            if (dpm.isDeviceOwnerApp(packageName)) {
+            if (dpm.isDeviceOwnerApp(packageName) || dpm.isProfileOwnerApp(packageName)) {
+                // Owner privileges are needed to clear the uninstall block,
+                // so do that before surrendering the role.
                 dpm.setUninstallBlocked(component, packageName, false)
-                dpm.clearDeviceOwnerApp(packageName)
+                if (dpm.isDeviceOwnerApp(packageName)) {
+                    dpm.clearDeviceOwnerApp(packageName)
+                } else {
+                    dpm.clearProfileOwner(component)
+                }
             } else if (dpm.isAdminActive(component)) {
-                dpm.setUninstallBlocked(component, packageName, false)
+                // A plain device admin cannot set uninstall blocks at all,
+                // so only deactivate it; setUninstallBlocked would throw here.
                 dpm.removeActiveAdmin(component)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to deactivate admin protection", e)
+        }
+    }
+
+    /**
+     * Shizuku-based uninstall blocks (set per-app in the Anti-Uninstall
+     * screen) live at the package manager level and survive both disabling
+     * the device admin and clearing the device owner. They must be
+     * unblocked explicitly, including for this app itself.
+     */
+    private fun clearShizukuUninstallBlocks() {
+        val targets = appLockRepository.getAntiUninstallApps() + packageName
+        val failed = unblockUninstallQuietly(targets)
+        for (pkg in targets) {
+            if (pkg !in failed) {
+                appLockRepository.removeAntiUninstallApp(pkg)
+            }
+        }
+        if (failed.isNotEmpty()) {
+            Toast.makeText(
+                this,
+                getString(R.string.anti_uninstall_shizuku_missing_toast),
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -102,6 +133,7 @@ class AdminDisableActivity : ComponentActivity() {
                                     ).show()
                                     appLockRepository.setAntiUninstallEnabled(false)
                                     deactivateAdminProtection()
+                                    clearShizukuUninstallBlocks()
                                     finish()
                                 },
                                 validatePattern = { inputPattern ->
@@ -141,6 +173,7 @@ class AdminDisableActivity : ComponentActivity() {
                                     ).show()
                                     appLockRepository.setAntiUninstallEnabled(false)
                                     deactivateAdminProtection()
+                                    clearShizukuUninstallBlocks()
                                     finish()
                                 },
                                 onCancel = {
@@ -180,6 +213,7 @@ class AdminDisableActivity : ComponentActivity() {
                                     ).show()
                                     appLockRepository.setAntiUninstallEnabled(false)
                                     deactivateAdminProtection()
+                                    clearShizukuUninstallBlocks()
                                     finish()
                                 },
                                 onCancel = {
