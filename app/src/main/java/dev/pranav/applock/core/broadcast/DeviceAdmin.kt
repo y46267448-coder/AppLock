@@ -5,6 +5,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import dev.pranav.applock.core.utils.blockUninstallForUser
+import dev.pranav.applock.core.utils.isShizukuReady
+import dev.pranav.applock.core.utils.unblockUninstallForUser
 
 class DeviceAdmin : DeviceAdminReceiver() {
     companion object {
@@ -20,13 +23,43 @@ class DeviceAdmin : DeviceAdminReceiver() {
 
         val component = ComponentName(context, DeviceAdmin::class.java)
 
-        getManager(context).setUninstallBlocked(component, context.packageName, true)
+        try {
+            // Only a device owner or profile owner may call this; it fails
+            // with a SecurityException for a plain device admin.
+            getManager(context).setUninstallBlocked(component, context.packageName, true)
+        } catch (_: SecurityException) {
+            // Fall back to the Shizuku-based block, which has shell-level
+            // rights and works without device-owner provisioning.
+            if (isShizukuReady()) {
+                try {
+                    blockUninstallForUser(context.packageName)
+                } catch (_: Exception) {
+                }
+            }
+        }
     }
 
     override fun onDisabled(context: Context, intent: android.content.Intent) {
         super.onDisabled(context, intent)
         context.getSharedPreferences("app_lock_settings", Context.MODE_PRIVATE).edit {
             putBoolean("anti_uninstall", false)
+        }
+
+        // Lift the uninstall block on AppLock itself when the admin goes
+        // away, best-effort through both mechanisms.
+        try {
+            getManager(context).setUninstallBlocked(
+                ComponentName(context, DeviceAdmin::class.java),
+                context.packageName,
+                false
+            )
+        } catch (_: Exception) {
+        }
+        if (isShizukuReady()) {
+            try {
+                unblockUninstallForUser(context.packageName)
+            } catch (_: Exception) {
+            }
         }
     }
 

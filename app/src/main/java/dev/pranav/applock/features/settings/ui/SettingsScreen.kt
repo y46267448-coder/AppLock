@@ -42,14 +42,21 @@ import dev.pranav.applock.core.navigation.Screen
 import dev.pranav.applock.core.utils.LogUtils
 import dev.pranav.applock.core.utils.hasUsagePermission
 import dev.pranav.applock.core.utils.isAccessibilityServiceEnabled
+import dev.pranav.applock.core.utils.isShizukuReady
 import dev.pranav.applock.core.utils.openAccessibilitySettings
+import dev.pranav.applock.core.utils.runShizukuShellCommand
 import dev.pranav.applock.data.repository.AppLockRepository
 import dev.pranav.applock.data.repository.BackendImplementation
 import dev.pranav.applock.features.admin.AdminDisableActivity
+import dev.pranav.applock.features.antiuninstall.ui.ShizukuState
+import dev.pranav.applock.features.antiuninstall.ui.checkShizukuState
 import dev.pranav.applock.services.ShizukuAppLockService
 import dev.pranav.applock.services.UsageLockService
 import dev.pranav.applock.ui.components.DonateButton
 import dev.pranav.applock.ui.icons.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuProvider
 import kotlin.math.abs
@@ -97,6 +104,59 @@ fun SettingsScreen(
     var showPermissionDialog by remember { mutableStateOf(false) }
     var showDeviceAdminDialog by remember { mutableStateOf(false) }
     var showAccessibilityDialog by remember { mutableStateOf(false) }
+    var showShizukuSetupDialog by remember { mutableStateOf(false) }
+    var showDeviceOwnerDialog by remember { mutableStateOf(false) }
+    var pendingAntiUninstallEnable by remember { mutableStateOf(false) }
+    var shizukuState by remember { mutableStateOf(checkShizukuState(context)) }
+
+    // The system device-admin screen is a separate activity: react to its
+    // result instead of only relying on the pre-check, so enabling works
+    // when the user activates the admin there.
+    val adminRequestLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        val component = ComponentName(context, DeviceAdmin::class.java)
+        val becameAdmin = dpm.isAdminActive(component) || dpm.isDeviceOwnerApp(context.packageName)
+        if (becameAdmin) {
+            antiUninstallEnabled = true
+            appLockRepository.setAntiUninstallEnabled(true)
+            if (!dpm.isDeviceOwnerApp(context.packageName) && shizukuState == ShizukuState.READY) {
+                // A plain device admin cannot block uninstallation; offer
+                // the Shizuku-assisted device-owner promotion.
+                showDeviceOwnerDialog = true
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        val onReady: () -> Unit = {
+            if (pendingAntiUninstallEnable) {
+                pendingAntiUninstallEnable = false
+                showShizukuSetupDialog = false
+                showDeviceOwnerDialog = true
+            }
+        }
+        val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+            shizukuState = checkShizukuState(context)
+            if (shizukuState == ShizukuState.READY) onReady()
+        }
+        val binderDeadListener = Shizuku.OnBinderDeadListener {
+            shizukuState = checkShizukuState(context)
+        }
+        val permissionResultListener = Shizuku.OnRequestPermissionResultListener { _, _ ->
+            shizukuState = checkShizukuState(context)
+            if (shizukuState == ShizukuState.READY) onReady()
+        }
+        Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
+        Shizuku.addBinderDeadListener(binderDeadListener)
+        Shizuku.addRequestPermissionResultListener(permissionResultListener)
+        onDispose {
+            Shizuku.removeBinderReceivedListener(binderReceivedListener)
+            Shizuku.removeBinderDeadListener(binderDeadListener)
+            Shizuku.removeRequestPermissionResultListener(permissionResultListener)
+        }
+    }
 
     val biometricManager = remember { BiometricManager.from(context) }
     val isBiometricAvailable = remember {
@@ -170,7 +230,7 @@ fun SettingsScreen(
                         context.getString(R.string.main_screen_device_admin_explanation)
                     )
                 }
-                context.startActivity(intent)
+                adminRequestLauncher.launch(intent)
             }
         )
     }
@@ -187,6 +247,126 @@ fun SettingsScreen(
                 if (!dpm.isAdminActive(component)) {
                     showDeviceAdminDialog = true
                 }
+            }
+        )
+    }
+
+    if (showShizukuSetupDialog) {
+        AlertDialog(
+            onDismissRequest = { showShizukuSetupDialog = false },
+            title = {
+                Text(
+                    text = when (shizukuState) {
+                        ShizukuState.NOT_INSTALLED -> "Shizuku Not Installed"
+                        ShizukuState.NOT_RUNNING -> "Shizuku Not Running"
+                        ShizukuState.PERMISSION_DENIED -> "Permission Required"
+                        else -> "Shizuku Ready"
+                    }
+                )
+            },
+            text = {
+                Text(
+                    text = when (shizukuState) {
+                        ShizukuState.NOT_INSTALLED -> "Shizuku is needed to block uninstallation of AppLock and other apps without device-owner rights.\n\nPlease install Shizuku from the Play Store or GitHub to continue."
+                        ShizukuState.NOT_RUNNING -> "Shizuku is installed, but the service has not been started yet.\n\nPlease open Shizuku and start the service via Wireless Debugging or Root."
+                        ShizukuState.PERMISSION_DENIED -> "Shizuku is running, but AppLock needs your permission to configure uninstall protection."
+                        else -> "Shizuku is ready."
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        when (shizukuState) {
+                            ShizukuState.NOT_INSTALLED -> {
+                                context.startActivity(
+                                    Intent(
+                                        Intent.ACTION_VIEW,
+                                        "https://play.google.com/store/apps/details?id=${ShizukuProvider.MANAGER_APPLICATION_ID}".toUri()
+                                    )
+                                )
+                            }
+                            ShizukuState.NOT_RUNNING -> {
+                                context.packageManager.getLaunchIntentForPackage(ShizukuProvider.MANAGER_APPLICATION_ID)
+                                    ?.let { context.startActivity(it) }
+                            }
+                            ShizukuState.PERMISSION_DENIED -> Shizuku.requestPermission(0)
+                            else -> {
+                                showShizukuSetupDialog = false
+                                showDeviceOwnerDialog = true
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        text = when (shizukuState) {
+                            ShizukuState.NOT_INSTALLED -> "Install Shizuku"
+                            ShizukuState.NOT_RUNNING -> "Open Shizuku"
+                            ShizukuState.PERMISSION_DENIED -> "Grant Permission"
+                            else -> "Continue"
+                        }
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showShizukuSetupDialog = false }) {
+                    Text(stringResource(R.string.cancel_button))
+                }
+            }
+        )
+    }
+
+    if (showDeviceOwnerDialog) {
+        val coroutineScope = rememberCoroutineScope()
+        AlertDialog(
+            onDismissRequest = { showDeviceOwnerDialog = false },
+            title = { Text("Set AppLock as device owner?") },
+            text = {
+                Text(
+                    "Blocking uninstallation of AppLock itself requires device-owner rights. " +
+                            "Shizuku can grant them with one tap using an adb-level command.\n\n" +
+                            "You can skip this: protecting other apps still works through Shizuku, " +
+                            "but AppLock itself can then be uninstalled."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeviceOwnerDialog = false
+                    coroutineScope.launch {
+                        val component = ComponentName(context, DeviceAdmin::class.java)
+                        val result = withContext(Dispatchers.IO) {
+                            runShizukuShellCommand(
+                                arrayOf("dpm", "set-device-owner", "${context.packageName}/${component.className}")
+                            )
+                        }
+                        val dpm =
+                            context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+                        val success = dpm.isDeviceOwnerApp(context.packageName)
+                        Toast.makeText(
+                            context,
+                            if (success) "AppLock is now the device owner"
+                            else result?.second?.trim()
+                                ?.takeIf { it.isNotBlank() }
+                                ?: "Could not set device owner. Make sure Shizuku is running and no other owner is set.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        if (success || pendingAntiUninstallEnable) {
+                            pendingAntiUninstallEnable = false
+                            antiUninstallEnabled = true
+                            appLockRepository.setAntiUninstallEnabled(true)
+                        }
+                    }
+                }) { Text("Set device owner") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showDeviceOwnerDialog = false
+                    if (pendingAntiUninstallEnable) {
+                        pendingAntiUninstallEnable = false
+                        antiUninstallEnabled = true
+                        appLockRepository.setAntiUninstallEnabled(true)
+                    }
+                }) { Text("Skip") }
             }
         )
     }
@@ -352,17 +532,29 @@ fun SettingsScreen(
                                         context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
                                     val component = ComponentName(context, DeviceAdmin::class.java)
                                     val hasDeviceAdmin = dpm.isAdminActive(component)
+                                    val isDeviceOwner = dpm.isDeviceOwnerApp(context.packageName)
                                     val hasAccessibility = context.isAccessibilityServiceEnabled()
 
                                     when {
-                                        !hasDeviceAdmin && !hasAccessibility -> {
+                                        !hasDeviceAdmin && !isDeviceOwner && !hasAccessibility -> {
                                             showPermissionDialog = true
                                         }
-                                        !hasDeviceAdmin -> {
+                                        !hasDeviceAdmin && !isDeviceOwner -> {
                                             showDeviceAdminDialog = true
                                         }
-                                        !hasAccessibility -> {
+                                        !hasAccessibility && !isDeviceOwner -> {
                                             showAccessibilityDialog = true
+                                        }
+                                        !isDeviceOwner && shizukuState != ShizukuState.READY -> {
+                                            // Enabling protection needs Shizuku
+                                            // (or device owner) to actually take
+                                            // effect; guide the user through it.
+                                            pendingAntiUninstallEnable = true
+                                            showShizukuSetupDialog = true
+                                        }
+                                        !isDeviceOwner -> {
+                                            pendingAntiUninstallEnable = true
+                                            showDeviceOwnerDialog = true
                                         }
                                         else -> {
                                             antiUninstallEnabled = true

@@ -48,3 +48,21 @@ fun unblockUninstallQuietly(packageNames: Collection<String>): List<String> {
     }
     return failed
 }
+
+/**
+ * Runs a shell command through Shizuku with adb-level privileges and
+ * returns (exitCode, combined output), or null when Shizuku is not ready
+ * or the call failed. Blocking: call from a background dispatcher.
+ */
+fun runShizukuShellCommand(command: Array<String>): Pair<Int, String>? {
+    return try {
+        if (!isShizukuReady()) return null
+        val process = Shizuku.newProcess(command, null, null)
+        val stdout = process.inputStream.bufferedReader().use { it.readText() }
+        val stderr = process.errorStream.bufferedReader().use { it.readText() }
+        val exitCode = process.waitFor()
+        exitCode to (stdout + stderr)
+    } catch (_: Exception) {
+        null
+    }
+}
