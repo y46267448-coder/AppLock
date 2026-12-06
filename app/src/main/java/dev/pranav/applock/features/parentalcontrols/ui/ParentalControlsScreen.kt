@@ -48,6 +48,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -236,16 +237,27 @@ fun ParentalControlsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                // Weighted chips share the row width, so all
+                                // seven days stay visible on any screen size
+                                // instead of the last chip being clipped.
                                 DAY_LABELS.forEachIndexed { index, label ->
                                     val dayBit = 1 shl index
                                     FilterChip(
+                                        modifier = Modifier.weight(1f),
                                         selected = (daysBitmask and dayBit) != 0,
                                         onClick = {
                                             val newMask = daysBitmask xor dayBit
                                             daysBitmask = newMask
                                             parentalControls.setScheduleDays(newMask)
                                         },
-                                        label = { Text(label) }
+                                        label = {
+                                            Text(
+                                                text = label,
+                                                maxLines = 1,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
                                     )
                                 }
                             }
