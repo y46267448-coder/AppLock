@@ -3,6 +3,7 @@ package dev.pranav.applock.features.admin
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.os.Bundle
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -41,6 +42,31 @@ class AdminDisableActivity : ComponentActivity() {
     private lateinit var devicePolicyManager: DevicePolicyManager
     private lateinit var deviceAdminComponentName: ComponentName
 
+    /**
+     * Fully removes the app's anti-uninstall protection so the app can be
+     * uninstalled again: clears the uninstall block first, then deactivates
+     * the device admin and, if the app was promoted to device owner, clears
+     * that too. A plain removeActiveAdmin() is a no-op for a device owner,
+     * which is what left the protection stuck when only the pref was reset.
+     */
+    private fun deactivateAdminProtection() {
+        val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        val component = ComponentName(this, DeviceAdmin::class.java)
+        try {
+            if (dpm.isDeviceOwnerApp(packageName)) {
+                dpm.setUninstallBlocked(component, packageName, false)
+                dpm.clearDeviceOwnerApp(packageName)
+            } else if (dpm.isAdminActive(component)) {
+                dpm.setUninstallBlocked(component, packageName, false)
+                dpm.removeActiveAdmin(component)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to deactivate admin protection", e)
+        }
+    }
+
+    private val TAG = "AdminDisableActivity"
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         devicePolicyManager = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
@@ -75,6 +101,7 @@ class AdminDisableActivity : ComponentActivity() {
                                         Toast.LENGTH_SHORT
                                     ).show()
                                     appLockRepository.setAntiUninstallEnabled(false)
+                                    deactivateAdminProtection()
                                     finish()
                                 },
                                 validatePattern = { inputPattern ->
@@ -113,6 +140,7 @@ class AdminDisableActivity : ComponentActivity() {
                                         Toast.LENGTH_SHORT
                                     ).show()
                                     appLockRepository.setAntiUninstallEnabled(false)
+                                    deactivateAdminProtection()
                                     finish()
                                 },
                                 onCancel = {
@@ -151,6 +179,7 @@ class AdminDisableActivity : ComponentActivity() {
                                         Toast.LENGTH_SHORT
                                     ).show()
                                     appLockRepository.setAntiUninstallEnabled(false)
+                                    deactivateAdminProtection()
                                     finish()
                                 },
                                 onCancel = {
